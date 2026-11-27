@@ -445,6 +445,35 @@
 
   /* cores dos cards do placar são definidas via inline style (cor de cada equipe) */
 
+  .board-toolbar{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:10px;
+    flex-wrap:wrap;
+    margin-bottom:18px;
+  }
+  .board-toolbar-label{
+    font-size:13px;
+    color:var(--text-muted);
+  }
+
+  .field-textarea{
+    min-height:180px;
+    resize:vertical;
+    line-height:1.5;
+  }
+  .check-row{
+    display:flex;
+    align-items:flex-start;
+    gap:8px;
+    font-size:13px;
+    color:var(--text-muted);
+    margin:0 0 14px;
+    cursor:pointer;
+  }
+  .check-row input{ margin-top:2px; }
+
   .board-note{
     margin-top:28px;
     text-align:center;
@@ -728,7 +757,7 @@
 
     <div class="gate-card">
       <h2>Salvamentos existentes</h2>
-      <p class="gate-card-note">Máximo de 5 salvamentos. Toque em "Abrir" e informe o PIN (ou o PIN administrativo).</p>
+      <p class="gate-card-note">Máximo de 10 salvamentos. Toque em "Abrir" e informe o PIN (ou o PIN administrativo).</p>
       <div id="gate-msg-list" class="gate-msg error"></div>
       <div id="slot-list" class="slot-list">
         <p class="loading-note">Carregando salvamentos…</p>
@@ -744,7 +773,7 @@
       <label class="field-label" for="new-slot-pin">PIN (4 a 6 dígitos)</label>
       <input id="new-slot-pin" class="field-input" type="text" inputmode="numeric" placeholder="Ex: 1234" maxlength="6">
       <button class="primary-btn" id="create-slot-btn">Criar salvamento</button>
-      <p style="font-size:12px;color:var(--text-muted);margin:10px 0 0;">Se os 5 salvamentos já estiverem ocupados, será necessário liberar uma vaga informando o PIN administrativo ou o PIN de um salvamento já existente.</p>
+      <p style="font-size:12px;color:var(--text-muted);margin:10px 0 0;">Se os 10 salvamentos já estiverem ocupados, será necessário liberar uma vaga informando o PIN administrativo ou o PIN de um salvamento já existente.</p>
     </div>
 
     <div class="gate-footer-links">
@@ -810,6 +839,25 @@
   </div>
 </div>
 
+<!-- ===================== MODAL: criação rápida de equipes ===================== -->
+<div class="modal-overlay" id="modal-quick-teams">
+  <div class="modal-box">
+    <h3>Criação rápida de equipes</h3>
+    <p class="modal-note">Digite um nome por linha. Cada linha vira uma coluna (equipe) na tabela.</p>
+    <div id="modal-quick-teams-msg" class="gate-msg error"></div>
+    <label class="field-label" for="modal-quick-teams-input">Nomes das equipes</label>
+    <textarea id="modal-quick-teams-input" class="field-input field-textarea" placeholder="Equipe Azul&#10;Equipe Vermelha&#10;Equipe Verde"></textarea>
+    <label class="check-row">
+      <input type="checkbox" id="modal-quick-teams-replace">
+      <span>Substituir as equipes atuais (os pontos delas serão apagados)</span>
+    </label>
+    <div class="modal-actions">
+      <button class="secondary-btn" id="modal-quick-teams-cancel">Cancelar</button>
+      <button class="primary-btn" id="modal-quick-teams-confirm">Criar equipes</button>
+    </div>
+  </div>
+</div>
+
 <!-- ===================== APP (visível após desbloquear um salvamento) ===================== -->
 <div id="app-shell">
 <header>
@@ -842,6 +890,7 @@
 
     <div class="teams-toolbar">
       <button class="add-row-btn" id="add-team-btn"><span class="plus">+</span> Adicionar equipe</button>
+      <button class="add-row-btn" id="quick-teams-btn" type="button">⚡ Criação rápida</button>
       <button class="lock-btn" id="lock-teams-btn" type="button">🔓</button>
       <span class="team-count-label" id="team-count-label">0/100 equipes</span>
     </div>
@@ -876,6 +925,11 @@
       <p>A pontuação total de cada equipe, somando todas as atividades registradas.</p>
     </div>
 
+    <div class="board-toolbar">
+      <span class="board-toolbar-label" id="podium-order-label">Vence quem tem mais pontos</span>
+      <button class="switch-btn" id="podium-order-btn" type="button">Ordem: maior → menor</button>
+    </div>
+
     <div class="board-grid" id="board-grid">
       <!-- gerado via JS -->
     </div>
@@ -905,7 +959,7 @@ const firebaseConfig = {
 };
 
 const ADMIN_PIN = "7474";
-const MAX_SLOTS = 5;
+const MAX_SLOTS = 10;
 const MAX_TEAMS = 100;
 const MAX_ROWS = 500;
 const COLOR_PALETTE = ['#E23744','#2F6FED','#22A567','#F2B705','#F2790B','#8B5CF6','#EC4899','#6B7280'];
@@ -1028,6 +1082,7 @@ async function initApp(){
   let currentSlotName = null;
   let teams = [];
   let teamsLocked = false;
+  let podiumOrder = 'desc'; // 'desc' = maior pontuação vence; 'asc' = menor pontuação vence
   let state = [];
   let saveTimer = null;
 
@@ -1142,13 +1197,15 @@ async function initApp(){
     currentSlotName = slot.slotName || 'Sem nome';
     teams = (Array.isArray(slot.teams) && slot.teams.length) ? slot.teams.map(t => ({ id:t.id, name:t.name, color:t.color })) : legacyDefaultTeams();
     teamsLocked = !!slot.teamsLocked;
-    state = (Array.isArray(slot.state) && slot.state.length) ? slot.state.map(migrateRow) : [emptyRow(), emptyRow(), emptyRow(), emptyRow(), emptyRow()];
+    podiumOrder = slot.podiumOrder === 'asc' ? 'asc' : 'desc';
+    state =(Array.isArray(slot.state) && slot.state.length) ? slot.state.map(migrateRow) : [emptyRow(), emptyRow(), emptyRow(), emptyRow(), emptyRow()];
     modalOpen.classList.remove('show');
     document.getElementById('gate').style.display = 'none';
     document.getElementById('app-shell').classList.add('visible');
     document.getElementById('current-slot-name').textContent = currentSlotName;
     renderTeamsUI();
     renderTable();
+    updatePodiumOrderUI();
   }
 
   /* ================= Criar novo salvamento ================= */
@@ -1181,6 +1238,7 @@ async function initApp(){
         pinHash: pinHash,
         teams: newTeams,
         teamsLocked: false,
+        podiumOrder: 'desc',
         state: newState,
         createdAt: new Date(),
         updatedAt: new Date()
@@ -1359,6 +1417,7 @@ async function initApp(){
         state: state,
         teams: teams,
         teamsLocked: teamsLocked,
+        podiumOrder: podiumOrder,
         updatedAt: new Date()
       });
       saveStatusEl.classList.remove('saving', 'error');
@@ -1422,6 +1481,7 @@ async function initApp(){
 
   function updateTeamControls(){
     addTeamBtn.disabled = teamsLocked || teams.length >= MAX_TEAMS;
+    document.getElementById('quick-teams-btn').disabled = teamsLocked;
     lockTeamsBtn.textContent = teamsLocked ? '🔒' : '🔓';
     lockTeamsBtn.setAttribute('aria-label', teamsLocked ? 'Desbloquear adição de equipes' : 'Bloquear adição de equipes');
     lockTeamsBtn.classList.toggle('locked', teamsLocked);
@@ -1569,8 +1629,10 @@ async function initApp(){
       if(scoreEl) scoreEl.textContent = totals[teamId] ?? 0;
     });
 
-    const ranked = teams.map(t => t.id).sort((a, b) => (totals[b] || 0) - (totals[a] || 0));
-    const topScore = totals[ranked[0]] || 0;
+    const dir = podiumOrder === 'asc' ? 1 : -1;
+    const ranked = teams.map(t => t.id).sort((a, b) => dir * ((totals[a] || 0) - (totals[b] || 0)));
+    const bestScore = totals[ranked[0]] || 0;
+    const hasScores = teams.some(t => (totals[t.id] || 0) !== 0);
 
     cards.forEach(card => {
       const teamId = card.dataset.team;
@@ -1578,9 +1640,91 @@ async function initApp(){
       const rankEl = card.querySelector('[data-rank]');
       if(rankEl) rankEl.textContent = position + 'º lugar';
       card.style.order = position;
-      card.classList.toggle('leader', totals[teamId] === topScore && topScore > 0);
+      card.classList.toggle('leader', hasScores && (totals[teamId] || 0) === bestScore);
     });
   }
+
+  /* ---------------- ordem do pódio (maior → menor / menor → maior) ---------------- */
+  const podiumOrderBtn = document.getElementById('podium-order-btn');
+  const podiumOrderLabel = document.getElementById('podium-order-label');
+
+  function updatePodiumOrderUI(){
+    const asc = podiumOrder === 'asc';
+    podiumOrderBtn.textContent = asc ? 'Ordem: menor → maior' : 'Ordem: maior → menor';
+    podiumOrderLabel.textContent = asc ? 'Vence quem tem menos pontos' : 'Vence quem tem mais pontos';
+  }
+
+  podiumOrderBtn.addEventListener('click', () => {
+    podiumOrder = podiumOrder === 'asc' ? 'desc' : 'asc';
+    updatePodiumOrderUI();
+    recalcTotals();
+    scheduleSave();
+  });
+
+  /* ---------------- criação rápida de equipes ---------------- */
+  const quickTeamsBtn = document.getElementById('quick-teams-btn');
+  const modalQuickTeams = document.getElementById('modal-quick-teams');
+  const quickTeamsInput = document.getElementById('modal-quick-teams-input');
+  const quickTeamsReplace = document.getElementById('modal-quick-teams-replace');
+  const quickTeamsMsg = document.getElementById('modal-quick-teams-msg');
+
+  function hasAnyScore(){
+    return state.some(row => Object.values(row.scores).some(v => v !== '' && v !== null && v !== undefined));
+  }
+
+  quickTeamsBtn.addEventListener('click', () => {
+    if(teamsLocked) return;
+    quickTeamsInput.value = '';
+    // Sem pontos lançados, o padrão é substituir (ex: trocar "Equipe 1..4" pelos nomes reais)
+    quickTeamsReplace.checked = !hasAnyScore();
+    hideMsg(quickTeamsMsg);
+    modalQuickTeams.classList.add('show');
+    setTimeout(() => quickTeamsInput.focus(), 50);
+  });
+
+  document.getElementById('modal-quick-teams-cancel').addEventListener('click', () => {
+    modalQuickTeams.classList.remove('show');
+  });
+
+  document.getElementById('modal-quick-teams-confirm').addEventListener('click', () => {
+    if(teamsLocked) return;
+    const names = quickTeamsInput.value
+      .split(/\r?\n/)
+      .map(n => n.trim().slice(0, 24))
+      .filter(Boolean);
+
+    if(names.length === 0){
+      showMsg(quickTeamsMsg, 'Digite pelo menos um nome.', 'error');
+      return;
+    }
+
+    const replace = quickTeamsReplace.checked;
+    const baseCount = replace ? 0 : teams.length;
+    if(baseCount + names.length > MAX_TEAMS){
+      showMsg(quickTeamsMsg, 'Limite de ' + MAX_TEAMS + ' equipes. Você pode adicionar no máximo ' + (MAX_TEAMS - baseCount) + '.', 'error');
+      return;
+    }
+    if(replace && hasAnyScore() && !confirm('Substituir as equipes atuais? Os pontos já lançados serão apagados.')) return;
+
+    const newTeams = names.map((name, i) => ({
+      id: makeTeamId() + '_' + i,
+      name,
+      color: COLOR_PALETTE[(baseCount + i) % COLOR_PALETTE.length]
+    }));
+
+    if(replace){
+      teams = newTeams;
+      state.forEach(row => { row.scores = Object.fromEntries(teams.map(t => [t.id, ''])); });
+    } else {
+      teams.push(...newTeams);
+      state.forEach(row => { newTeams.forEach(t => { row.scores[t.id] = ''; }); });
+    }
+
+    modalQuickTeams.classList.remove('show');
+    scheduleSave();
+    renderTeamsUI();
+    renderTable();
+  });
 
   addRowBtn.addEventListener('click', () => {
     if(state.length >= MAX_ROWS){
