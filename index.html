@@ -458,11 +458,40 @@
     color:var(--text-muted);
   }
 
-  .field-textarea{
-    min-height:180px;
-    resize:vertical;
-    line-height:1.5;
+  .quick-rows{
+    display:flex;
+    flex-direction:column;
+    gap:8px;
+    max-height:300px;
+    overflow-y:auto;
+    margin-bottom:10px;
+    padding-right:2px;
   }
+  .quick-row{
+    display:flex;
+    align-items:center;
+    gap:8px;
+  }
+  .quick-row .quick-num{
+    width:22px;
+    flex-shrink:0;
+    text-align:right;
+    font-size:12.5px;
+    color:var(--text-muted);
+  }
+  .quick-row .field-input{ margin-bottom:0; padding:9px 12px; }
+  .quick-row .quick-remove{
+    width:30px; height:30px;
+    flex-shrink:0;
+    border:none;
+    border-radius:50%;
+    background:transparent;
+    color:#565b6e;
+    font-size:18px;
+    cursor:pointer;
+  }
+  .quick-row .quick-remove:hover{ color:var(--empire); background:rgba(226,55,68,0.12); }
+  .quick-add-line{ margin:0 0 14px; }
   .check-row{
     display:flex;
     align-items:flex-start;
@@ -843,10 +872,11 @@
 <div class="modal-overlay" id="modal-quick-teams">
   <div class="modal-box">
     <h3>Criação rápida de equipes</h3>
-    <p class="modal-note">Digite um nome por linha. Cada linha vira uma coluna (equipe) na tabela.</p>
+    <p class="modal-note">Digite o nome de cada equipe em uma linha. Aperte Enter para ir para a próxima. Cada linha vira uma coluna na tabela.</p>
     <div id="modal-quick-teams-msg" class="gate-msg error"></div>
-    <label class="field-label" for="modal-quick-teams-input">Nomes das equipes</label>
-    <textarea id="modal-quick-teams-input" class="field-input field-textarea" placeholder="Equipe Azul&#10;Equipe Vermelha&#10;Equipe Verde"></textarea>
+    <span class="field-label">Nomes das equipes</span>
+    <div class="quick-rows" id="quick-teams-rows"></div>
+    <button class="add-row-btn quick-add-line" id="quick-teams-add-line" type="button"><span class="plus">+</span> Adicionar linha</button>
     <label class="check-row">
       <input type="checkbox" id="modal-quick-teams-replace">
       <span>Substituir as equipes atuais (os pontos delas serão apagados)</span>
@@ -1664,7 +1694,7 @@ async function initApp(){
   /* ---------------- criação rápida de equipes ---------------- */
   const quickTeamsBtn = document.getElementById('quick-teams-btn');
   const modalQuickTeams = document.getElementById('modal-quick-teams');
-  const quickTeamsInput = document.getElementById('modal-quick-teams-input');
+  const quickTeamsRows = document.getElementById('quick-teams-rows');
   const quickTeamsReplace = document.getElementById('modal-quick-teams-replace');
   const quickTeamsMsg = document.getElementById('modal-quick-teams-msg');
 
@@ -1672,14 +1702,92 @@ async function initApp(){
     return state.some(row => Object.values(row.scores).some(v => v !== '' && v !== null && v !== undefined));
   }
 
+  function renumberQuickRows(){
+    quickTeamsRows.querySelectorAll('.quick-row').forEach((row, i) => {
+      row.querySelector('.quick-num').textContent = (i + 1) + '.';
+      row.querySelector('input').setAttribute('aria-label', 'Equipe ' + (i + 1));
+    });
+  }
+
+  // cria uma linha (campo) logo abaixo de `after` (ou no final) e devolve o input
+  function addQuickRow(after, value){
+    const row = document.createElement('div');
+    row.className = 'quick-row';
+    row.innerHTML = `<span class="quick-num"></span>
+      <input type="text" class="field-input" maxlength="24" placeholder="Nome da equipe" autocomplete="off">
+      <button type="button" class="quick-remove" aria-label="Remover linha" title="Remover linha">&times;</button>`;
+    const input = row.querySelector('input');
+    input.value = value || '';
+    if(after && after.nextSibling) quickTeamsRows.insertBefore(row, after.nextSibling);
+    else quickTeamsRows.appendChild(row);
+    renumberQuickRows();
+    return input;
+  }
+
+  function removeQuickRow(row){
+    const rows = quickTeamsRows.querySelectorAll('.quick-row');
+    if(rows.length <= 1){ row.querySelector('input').value = ''; row.querySelector('input').focus(); return; }
+    const prev = row.previousElementSibling || row.nextElementSibling;
+    row.remove();
+    renumberQuickRows();
+    if(prev) prev.querySelector('input').focus();
+  }
+
+  quickTeamsRows.addEventListener('keydown', e => {
+    const input = e.target.closest('.quick-row input');
+    if(!input) return;
+    const row = input.closest('.quick-row');
+    if(e.key === 'Enter'){
+      e.preventDefault();
+      const next = row.nextElementSibling;
+      if(next && !next.querySelector('input').value) next.querySelector('input').focus();
+      else addQuickRow(row).focus();
+    } else if(e.key === 'Backspace' && input.value === '' && quickTeamsRows.children.length > 1){
+      e.preventDefault();
+      removeQuickRow(row);
+    } else if(e.key === 'ArrowDown' && row.nextElementSibling){
+      e.preventDefault();
+      row.nextElementSibling.querySelector('input').focus();
+    } else if(e.key === 'ArrowUp' && row.previousElementSibling){
+      e.preventDefault();
+      row.previousElementSibling.querySelector('input').focus();
+    }
+  });
+
+  // colar vários nomes (um por linha) distribui em várias linhas
+  quickTeamsRows.addEventListener('paste', e => {
+    const input = e.target.closest('.quick-row input');
+    if(!input) return;
+    const text = (e.clipboardData || window.clipboardData).getData('text');
+    const parts = text.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    if(parts.length <= 1) return;
+    e.preventDefault();
+    let row = input.closest('.quick-row');
+    input.value = (input.value + parts[0]).slice(0, 24);
+    let last = input;
+    parts.slice(1).forEach(p => { last = addQuickRow(row, p.slice(0, 24)); row = last.closest('.quick-row'); });
+    last.focus();
+  });
+
+  quickTeamsRows.addEventListener('click', e => {
+    const btn = e.target.closest('.quick-remove');
+    if(btn) removeQuickRow(btn.closest('.quick-row'));
+  });
+
+  document.getElementById('quick-teams-add-line').addEventListener('click', () => {
+    const rows = quickTeamsRows.querySelectorAll('.quick-row');
+    addQuickRow(rows[rows.length - 1]).focus();
+  });
+
   quickTeamsBtn.addEventListener('click', () => {
     if(teamsLocked) return;
-    quickTeamsInput.value = '';
+    quickTeamsRows.innerHTML = '';
+    for(let i = 0; i < 3; i++) addQuickRow();
     // Sem pontos lançados, o padrão é substituir (ex: trocar "Equipe 1..4" pelos nomes reais)
     quickTeamsReplace.checked = !hasAnyScore();
     hideMsg(quickTeamsMsg);
     modalQuickTeams.classList.add('show');
-    setTimeout(() => quickTeamsInput.focus(), 50);
+    setTimeout(() => quickTeamsRows.querySelector('input').focus(), 50);
   });
 
   document.getElementById('modal-quick-teams-cancel').addEventListener('click', () => {
@@ -1688,9 +1796,8 @@ async function initApp(){
 
   document.getElementById('modal-quick-teams-confirm').addEventListener('click', () => {
     if(teamsLocked) return;
-    const names = quickTeamsInput.value
-      .split(/\r?\n/)
-      .map(n => n.trim().slice(0, 24))
+    const names = Array.from(quickTeamsRows.querySelectorAll('.quick-row input'))
+      .map(i => i.value.trim().slice(0, 24))
       .filter(Boolean);
 
     if(names.length === 0){
