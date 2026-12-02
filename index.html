@@ -4,6 +4,22 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Rocket! — Pontuação da equipe</title>
+<!-- PWA: permite instalar como app no celular -->
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0B0D14">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Rocket!">
+<script>
+  if('serviceWorker' in navigator){
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('sw.js').catch(err => console.warn('Service worker não registrado:', err));
+    });
+  }
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -154,6 +170,10 @@
     transition:color .15s ease, border-color .15s ease;
   }
   .switch-btn:hover{ color:var(--text); border-color:rgba(255,255,255,0.3); }
+  .switch-btn:disabled{ opacity:0.6; cursor:wait; }
+  .refresh-btn{ color:var(--text); border-color:rgba(255,255,255,0.22); }
+  .refresh-btn.done{ color:#8bf0bd; border-color:rgba(34,165,103,0.6); }
+  .refresh-btn.fail{ color:#ff9aa3; border-color:rgba(226,55,68,0.6); }
 
   main{
     max-width:1080px;
@@ -522,6 +542,7 @@
     .tabs{ order:2; }
     .switch-btn{ order:3; width:100%; text-align:center; }
     .rename-btn{ order:4; width:100%; text-align:center; }
+    .refresh-btn{ order:1; width:auto; flex-shrink:0; }
   }
   @media (max-width: 520px){
     thead th, .activity-input{ font-size:13px; }
@@ -898,6 +919,7 @@
     </div>
     <div class="nav-right">
       <div class="slot-pill">Salvamento: <strong id="current-slot-name">—</strong></div>
+      <button class="switch-btn refresh-btn" id="refresh-slot-btn" type="button" title="Buscar as pontuações mais recentes deste salvamento">↻ Atualizar</button>
       <nav class="tabs" role="tablist" aria-label="Seções">
         <button class="tab-btn active" role="tab" aria-selected="true" data-view="pontuacao">Pontuação</button>
         <button class="tab-btn" role="tab" aria-selected="false" data-view="placar">Placar</button>
@@ -1459,6 +1481,59 @@ async function initApp(){
       saveStatusTextEl.textContent = 'Erro ao salvar';
     }
   }
+
+  /* ================= Atualizar: busca de novo o salvamento aberto ================= */
+  const refreshBtn = document.getElementById('refresh-slot-btn');
+  let refreshFeedbackTimer = null;
+
+  function setRefreshFeedback(text, cls){
+    refreshBtn.textContent = text;
+    refreshBtn.classList.remove('done', 'fail');
+    if(cls) refreshBtn.classList.add(cls);
+    clearTimeout(refreshFeedbackTimer);
+    refreshFeedbackTimer = setTimeout(() => {
+      refreshBtn.textContent = '↻ Atualizar';
+      refreshBtn.classList.remove('done', 'fail');
+    }, 2500);
+  }
+
+  refreshBtn.addEventListener('click', async () => {
+    if(!currentSlotId) return;
+    const slotId = currentSlotId;
+    refreshBtn.disabled = true;
+    refreshBtn.textContent = 'Atualizando…';
+    try{
+      // Se houver alteração local ainda não enviada, salva antes para não perdê-la
+      if(saveStatusEl.classList.contains('saving')){
+        clearTimeout(saveTimer);
+        await doSave();
+      }
+      const snap = await getDoc(doc(db, "rocket_saves", slotId));
+      if(currentSlotId !== slotId) return; // usuário trocou de salvamento no meio
+      if(!snap.exists()){
+        alert('Este salvamento foi removido por outra pessoa.');
+        goToGate();
+        return;
+      }
+      const data = snap.data();
+      currentSlotName = data.slotName || 'Sem nome';
+      document.getElementById('current-slot-name').textContent = currentSlotName;
+      teams = (Array.isArray(data.teams) && data.teams.length) ? data.teams.map(t => ({ id:t.id, name:t.name, color:t.color })) : legacyDefaultTeams();
+      teamsLocked = !!data.teamsLocked;
+      podiumOrder = data.podiumOrder === 'asc' ? 'asc' : 'desc';
+      state = (Array.isArray(data.state) && data.state.length) ? data.state.map(migrateRow) : [emptyRow()];
+      renderTeamsUI();
+      renderTable();
+      updatePodiumOrderUI();
+      const hora = new Date().toLocaleTimeString('pt-BR', { hour:'2-digit', minute:'2-digit' });
+      setRefreshFeedback('✓ Atualizado ' + hora, 'done');
+    }catch(err){
+      console.error(err);
+      setRefreshFeedback('Erro ao atualizar', 'fail');
+    }finally{
+      refreshBtn.disabled = false;
+    }
+  });
 
   /* ---------------- cabeçalho / rodapé / placar (gerados a partir de `teams`) ---------------- */
   const theadRow = document.getElementById('thead-row');
