@@ -599,9 +599,15 @@
   /* ---------- Modo janela: só a tabela + Atualizar + Congelar ---------- */
   .window-bar{ display:none; }
   body.window-mode header,
-  body.window-mode #view-pontuacao .view-head,
+  body.window-mode .view-head,
   body.window-mode .teams-toolbar,
-  body.window-mode .table-footer{ display:none; }
+  body.window-mode .table-footer,
+  body.window-mode .board-toolbar,
+  body.window-mode .board-note{ display:none; }
+  /* Congelar só faz sentido na tabela: some enquanto o Placar está aberto */
+  body.window-mode.window-placar .window-bar .freeze-btn{ display:none; }
+  body.window-mode #view-placar{ padding-top:8px; }
+  .window-view-btn{ flex-shrink:0; color:var(--text); }
   body.window-mode main{ max-width:none; padding:0 16px 16px; }
   body.window-mode .window-bar{
     display:flex;
@@ -644,7 +650,10 @@
     body.window-mode main{ padding:0 8px 8px; }
     body.window-mode .window-bar .freeze-btn .lbl-long{ display:none; }
     body.window-mode .window-bar .freeze-btn .lbl-short{ display:inline; }
-    body.window-mode .window-bar-actions{ flex-wrap:nowrap; }
+    body.window-mode .window-bar-actions{ flex-wrap:nowrap; gap:8px; }
+    body.window-mode .window-bar{ gap:8px; }
+    body.window-mode .window-bar .switch-btn,
+    body.window-mode .window-bar .freeze-btn{ padding:8px 10px; font-size:13px; }
     body.window-mode .table-wrap.frozen .table-scroll{
       max-height:calc(100vh - 110px);
       max-height:calc(100dvh - 110px);
@@ -1039,6 +1048,13 @@
 
 <main>
 
+  <!-- barra do modo janela: recebe os botões Atualizar e Congelar enquanto o modo está ativo -->
+  <div class="window-bar" id="window-bar">
+    <div class="window-bar-actions" id="window-bar-actions"></div>
+    <button class="switch-btn window-view-btn" id="window-view-btn" type="button">🏆 Placar</button>
+    <button class="window-exit" id="window-exit-btn" type="button" aria-label="Sair do modo janela" title="Sair do modo janela (Esc)">✕</button>
+  </div>
+
   <!-- ===================== PONTUAÇÃO ===================== -->
   <section id="view-pontuacao" class="view active">
     <div class="view-head">
@@ -1053,12 +1069,6 @@
       <span class="team-count-label" id="team-count-label">0/100 equipes</span>
       <button class="freeze-btn" id="freeze-btn" type="button" aria-pressed="false" title="Deixa fixos os nomes das equipes e a coluna de atividades ao rolar a tabela">❄ Congelar cabeçalho e 1ª coluna</button>
       <button class="freeze-btn window-btn" id="window-mode-btn" type="button" title="Mostra só a tabela, com Atualizar e Congelar">⛶ Modo janela</button>
-    </div>
-
-    <!-- barra do modo janela: recebe os botões Atualizar e Congelar enquanto o modo está ativo -->
-    <div class="window-bar" id="window-bar">
-      <div class="window-bar-actions" id="window-bar-actions"></div>
-      <button class="window-exit" id="window-exit-btn" type="button" aria-label="Sair do modo janela" title="Sair do modo janela (Esc)">✕</button>
     </div>
 
     <div class="table-wrap" id="table-wrap">
@@ -1675,6 +1685,7 @@ async function initApp(){
     });
     html += '<th class="row-actions" aria-label="Remover"></th>';
     theadRow.innerHTML = html;
+    fitActivityColumn();
   }
 
   function renderTfoot(){
@@ -1786,8 +1797,54 @@ async function initApp(){
   freezeBtn.addEventListener('click', () => {
     freezeOn = !freezeOn;
     applyFreeze(freezeOn);
+    fitActivityColumn();
     try{ localStorage.setItem(FREEZE_KEY, freezeOn ? '1' : '0'); }catch(e){}
   });
+
+  /* ---------------- largura adaptável da coluna Atividade ----------------
+     Se os nomes das atividades forem curtos (ex: "1", "2", "3"), a coluna encolhe
+     até caber o maior deles (nunca menos que o título "Atividade").
+     Se forem longos, ou se ainda estiverem todos vazios, fica a largura padrão. */
+  const measureCtx = document.createElement('canvas').getContext('2d');
+  function textWidth(text, el){
+    const cs = getComputedStyle(el);
+    measureCtx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    return measureCtx.measureText(text).width;
+  }
+
+  function fitActivityColumn(){
+    const th = theadRow.querySelector('.col-activity');
+    if(!th) return;
+    th.style.width = '';
+    th.style.minWidth = '';
+    const defaultW = parseFloat(getComputedStyle(th).minWidth) || 180;
+    const texts = state.map(r => (r.activity || '').trim()).filter(Boolean);
+    const input = tbody.querySelector('.activity-input');
+    if(!input) return;
+    if(!texts.length){
+      tbody.querySelectorAll('.activity-input').forEach(inp => { inp.placeholder = 'Nome da atividade'; });
+      return;
+    }
+
+    const ics = getComputedStyle(input);
+    const inputPad = parseFloat(ics.paddingLeft) + parseFloat(ics.paddingRight);
+    const longest = Math.max(...texts.map(t => textWidth(t, input)));
+    const hcs = getComputedStyle(th);
+    const headerW = textWidth(th.textContent.trim(), th) + parseFloat(hcs.paddingLeft) + parseFloat(hcs.paddingRight);
+    const needed = Math.ceil(Math.max(longest + inputPad + 6, headerW + 2));
+
+    const compact = needed < defaultW;
+    if(compact){
+      th.style.width = needed + 'px';
+      th.style.minWidth = needed + 'px';
+    }
+    // texto de exemplo das linhas vazias: curto quando a coluna está estreita
+    tbody.querySelectorAll('.activity-input').forEach(inp => {
+      inp.placeholder = compact ? '…' : 'Nome da atividade';
+    });
+  }
+  window.addEventListener('resize', fitActivityColumn);
+  if(document.fonts && document.fonts.ready) document.fonts.ready.then(fitActivityColumn);
 
   /* ---------------- modo janela ----------------
      Esconde tudo menos a tabela. Os botões Atualizar e Congelar são movidos
@@ -1795,13 +1852,27 @@ async function initApp(){
   const windowModeBtn = document.getElementById('window-mode-btn');
   const windowBarActions = document.getElementById('window-bar-actions');
   const windowExitBtn = document.getElementById('window-exit-btn');
+  const windowViewBtn = document.getElementById('window-view-btn');
   let windowMode = false;
   const movedHomes = [];
+
+  // alterna entre a tabela (Pontuação) e o Placar dentro do modo janela
+  function setWindowView(view){
+    document.querySelector('.tab-btn[data-view="' + view + '"]').click();
+    const onPlacar = view === 'placar';
+    document.body.classList.toggle('window-placar', onPlacar);
+    windowViewBtn.textContent = onPlacar ? '📋 Pontuação' : '🏆 Placar';
+    windowViewBtn.title = onPlacar ? 'Voltar para a tabela de pontuação' : 'Ver o placar';
+  }
+  windowViewBtn.addEventListener('click', () => {
+    setWindowView(document.body.classList.contains('window-placar') ? 'pontuacao' : 'placar');
+    window.scrollTo(0, 0);
+  });
 
   function enterWindowMode(){
     if(windowMode) return;
     windowMode = true;
-    document.querySelector('.tab-btn[data-view="pontuacao"]').click();
+    setWindowView('pontuacao');
     [refreshBtn, freezeBtn].forEach(el => {
       movedHomes.push([el, el.parentNode, el.nextSibling]);
       windowBarActions.appendChild(el);
@@ -1816,7 +1887,9 @@ async function initApp(){
     windowMode = false;
     movedHomes.forEach(([el, parent, next]) => parent.insertBefore(el, next));
     movedHomes.length = 0;
-    document.body.classList.remove('window-mode');
+    document.body.classList.remove('window-mode', 'window-placar');
+    // volta para a aba Pontuação, onde fica o botão do modo janela
+    document.querySelector('.tab-btn[data-view="pontuacao"]').click();
     windowModeBtn.focus();
   }
 
@@ -1839,6 +1912,7 @@ async function initApp(){
     activityInput.addEventListener('input', e => {
       state[index].activity = e.target.value;
       scheduleSave();
+      fitActivityColumn();
     });
     tdActivity.appendChild(activityInput);
     tr.appendChild(tdActivity);
@@ -1885,6 +1959,7 @@ async function initApp(){
     tbody.innerHTML = '';
     state.forEach((row, i) => tbody.appendChild(buildRow(row, i)));
     recalcTotals();
+    fitActivityColumn();
   }
 
   function sumTeam(teamId){
