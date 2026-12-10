@@ -384,6 +384,15 @@
   }
   tfoot .total-team{ text-align:center; }
 
+  /* coluna Atividade estreita (nomes curtos): margens internas menores */
+  #score-table.act-tight thead th.col-activity{ padding-left:10px; padding-right:10px; }
+  #score-table.act-tight .activity-input{ padding-left:10px; padding-right:10px; }
+  #score-table.act-tight tfoot .total-label{ padding-left:10px; padding-right:10px; }
+
+  /* botão de ordem do pódio na barra da Pontuação (o "auto" empurra os botões para a direita) */
+  .teams-toolbar .order-btn + .freeze-btn{ margin-left:0; }
+  .teams-toolbar .order-btn.asc{ color:#ffd76a; border-color:rgba(242,183,5,0.5); background:rgba(242,183,5,0.08); }
+
   .table-footer{
     padding:16px 18px;
     background:var(--surface-2);
@@ -1067,6 +1076,7 @@
       <button class="add-row-btn" id="quick-teams-btn" type="button">⚡ Criação rápida</button>
       <button class="lock-btn" id="lock-teams-btn" type="button">🔓</button>
       <span class="team-count-label" id="team-count-label">0/100 equipes</span>
+      <button class="freeze-btn order-btn" id="podium-order-btn-score" type="button" title="Inverte as colocações: vence quem tem mais ou quem tem menos pontos">⇅ Ordem: maior → menor</button>
       <button class="freeze-btn" id="freeze-btn" type="button" aria-pressed="false" title="Deixa fixos os nomes das equipes e a coluna de atividades ao rolar a tabela">❄ Congelar cabeçalho e 1ª coluna</button>
       <button class="freeze-btn window-btn" id="window-mode-btn" type="button" title="Mostra só a tabela, com Atualizar e Congelar">⛶ Modo janela</button>
     </div>
@@ -1803,8 +1813,9 @@ async function initApp(){
 
   /* ---------------- largura adaptável da coluna Atividade ----------------
      Se os nomes das atividades forem curtos (ex: "1", "2", "3"), a coluna encolhe
-     até caber o maior deles (nunca menos que o título "Atividade").
-     Se forem longos, ou se ainda estiverem todos vazios, fica a largura padrão. */
+     até caber o maior deles: as margens internas diminuem e, se preciso, o título
+     vira "Ativ.". Se forem longos, ou se ainda estiverem todos vazios, fica a
+     largura padrão. */
   const measureCtx = document.createElement('canvas').getContext('2d');
   function textWidth(text, el){
     const cs = getComputedStyle(el);
@@ -1812,36 +1823,47 @@ async function initApp(){
     return measureCtx.measureText(text).width;
   }
 
-  function fitActivityColumn(){
-    const th = theadRow.querySelector('.col-activity');
-    if(!th) return;
-    th.style.width = '';
-    th.style.minWidth = '';
-    const defaultW = parseFloat(getComputedStyle(th).minWidth) || 180;
-    const texts = state.map(r => (r.activity || '').trim()).filter(Boolean);
-    const input = tbody.querySelector('.activity-input');
-    if(!input) return;
-    if(!texts.length){
-      tbody.querySelectorAll('.activity-input').forEach(inp => { inp.placeholder = 'Nome da atividade'; });
-      return;
-    }
-
-    const ics = getComputedStyle(input);
-    const inputPad = parseFloat(ics.paddingLeft) + parseFloat(ics.paddingRight);
-    const longest = Math.max(...texts.map(t => textWidth(t, input)));
-    const hcs = getComputedStyle(th);
-    const headerW = textWidth(th.textContent.trim(), th) + parseFloat(hcs.paddingLeft) + parseFloat(hcs.paddingRight);
-    const needed = Math.ceil(Math.max(longest + inputPad + 6, headerW + 2));
-
-    const compact = needed < defaultW;
-    if(compact){
-      th.style.width = needed + 'px';
-      th.style.minWidth = needed + 'px';
+  function setActivityCompact(th, totalCell, compact, headerLabel, width){
+    scoreTable.classList.toggle('act-tight', compact);
+    th.textContent = headerLabel;
+    th.title = compact && headerLabel !== 'Atividade' ? 'Atividade' : '';
+    th.style.width = compact ? width + 'px' : '';
+    th.style.minWidth = compact ? width + 'px' : '';
+    if(totalCell){
+      totalCell.textContent = compact && headerLabel !== 'Atividade' ? 'Tot.' : 'TOTAL';
+      totalCell.title = totalCell.textContent === 'Tot.' ? 'Total' : '';
     }
     // texto de exemplo das linhas vazias: curto quando a coluna está estreita
     tbody.querySelectorAll('.activity-input').forEach(inp => {
       inp.placeholder = compact ? '…' : 'Nome da atividade';
     });
+  }
+
+  function fitActivityColumn(){
+    const th = theadRow.querySelector('.col-activity');
+    if(!th) return;
+    const totalCell = tfootRow.querySelector('.total-label');
+    setActivityCompact(th, totalCell, false, 'Atividade');
+    const defaultW = parseFloat(getComputedStyle(th).minWidth) || 180;
+    const texts = state.map(r => (r.activity || '').trim()).filter(Boolean);
+    const input = tbody.querySelector('.activity-input');
+    if(!input || !texts.length) return;
+
+    // mede já com as margens reduzidas do modo estreito
+    scoreTable.classList.add('act-tight');
+    const pads = el => { const cs = getComputedStyle(el); return parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight); };
+    const contentW = Math.max(...texts.map(t => textWidth(t, input))) + pads(input) + 4;
+    const fullHeaderW = textWidth('Atividade', th) + pads(th) + 2;
+    const shortHeaderW = textWidth('Ativ.', th) + pads(th) + 2;
+    const totalW = totalCell ? textWidth('Tot.', totalCell) + pads(totalCell) + 2 : 0;
+    scoreTable.classList.remove('act-tight');
+
+    // título completo se couber no espaço do conteúdo; senão abreviado
+    const useFull = contentW >= fullHeaderW;
+    const needed = Math.ceil(Math.max(contentW, useFull ? fullHeaderW : shortHeaderW, totalW));
+    if(needed < defaultW){
+      setActivityCompact(th, totalCell, true, useFull ? 'Atividade' : 'Ativ.', needed);
+    }
   }
   window.addEventListener('resize', fitActivityColumn);
   if(document.fonts && document.fonts.ready) document.fonts.ready.then(fitActivityColumn);
@@ -2004,19 +2026,28 @@ async function initApp(){
   /* ---------------- ordem do pódio (maior → menor / menor → maior) ---------------- */
   const podiumOrderBtn = document.getElementById('podium-order-btn');
   const podiumOrderLabel = document.getElementById('podium-order-label');
+  // mesmo botão também na aba Pontuação; os dois ficam sempre sincronizados
+  const podiumOrderBtnScore = document.getElementById('podium-order-btn-score');
 
   function updatePodiumOrderUI(){
     const asc = podiumOrder === 'asc';
     podiumOrderBtn.textContent = asc ? 'Ordem: menor → maior' : 'Ordem: maior → menor';
+    podiumOrderBtnScore.textContent = asc ? '⇅ Ordem: menor → maior' : '⇅ Ordem: maior → menor';
+    podiumOrderBtnScore.classList.toggle('asc', asc);
+    podiumOrderBtnScore.title = asc
+      ? 'Agora vence quem tem MENOS pontos. Clique para inverter.'
+      : 'Agora vence quem tem MAIS pontos. Clique para inverter.';
     podiumOrderLabel.textContent = asc ? 'Vence quem tem menos pontos' : 'Vence quem tem mais pontos';
   }
 
-  podiumOrderBtn.addEventListener('click', () => {
+  function togglePodiumOrder(){
     podiumOrder = podiumOrder === 'asc' ? 'desc' : 'asc';
     updatePodiumOrderUI();
     recalcTotals();
     scheduleSave();
-  });
+  }
+  podiumOrderBtn.addEventListener('click', togglePodiumOrder);
+  podiumOrderBtnScore.addEventListener('click', togglePodiumOrder);
 
   /* ---------------- criação rápida de equipes ---------------- */
   const quickTeamsBtn = document.getElementById('quick-teams-btn');
