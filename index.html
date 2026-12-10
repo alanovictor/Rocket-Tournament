@@ -595,6 +595,61 @@
     .table-wrap.frozen thead th.col-activity{ min-width:130px; }
     .table-wrap.frozen .activity-input{ padding:12px 12px; }
   }
+
+  /* ---------- Modo janela: só a tabela + Atualizar + Congelar ---------- */
+  .window-bar{ display:none; }
+  body.window-mode header,
+  body.window-mode #view-pontuacao .view-head,
+  body.window-mode .teams-toolbar,
+  body.window-mode .table-footer{ display:none; }
+  body.window-mode main{ max-width:none; padding:0 16px 16px; }
+  body.window-mode .window-bar{
+    display:flex;
+    align-items:center;
+    gap:10px;
+    position:sticky;
+    top:0;
+    z-index:20;
+    padding:10px 0;
+    background:var(--bg);
+  }
+  .window-bar-actions{
+    display:flex;
+    align-items:center;
+    gap:10px;
+    flex:1;
+    min-width:0;
+    flex-wrap:wrap;
+  }
+  body.window-mode .window-bar .switch-btn,
+  body.window-mode .window-bar .freeze-btn{ order:0; width:auto; margin-left:0; }
+  .window-exit{
+    width:38px; height:38px;
+    flex-shrink:0;
+    border:1px solid var(--line);
+    border-radius:9px;
+    background:var(--surface);
+    color:var(--text);
+    font-size:16px;
+    cursor:pointer;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .window-exit:hover{ border-color:rgba(226,55,68,0.6); color:#ff9aa3; }
+  body.window-mode .table-wrap.frozen .table-scroll{
+    max-height:calc(100vh - 80px);
+    max-height:calc(100dvh - 80px);
+  }
+  .freeze-btn .lbl-short{ display:none; }
+  @media (max-width: 640px){
+    body.window-mode main{ padding:0 8px 8px; }
+    body.window-mode .window-bar .freeze-btn .lbl-long{ display:none; }
+    body.window-mode .window-bar .freeze-btn .lbl-short{ display:inline; }
+    body.window-mode .window-bar-actions{ flex-wrap:nowrap; }
+    body.window-mode .table-wrap.frozen .table-scroll{
+      max-height:calc(100vh - 110px);
+      max-height:calc(100dvh - 110px);
+    }
+  }
   @media (max-width: 520px){
     thead th, .activity-input{ font-size:13px; }
     .view-head h1{ font-size:26px; }
@@ -997,6 +1052,13 @@
       <button class="lock-btn" id="lock-teams-btn" type="button">🔓</button>
       <span class="team-count-label" id="team-count-label">0/100 equipes</span>
       <button class="freeze-btn" id="freeze-btn" type="button" aria-pressed="false" title="Deixa fixos os nomes das equipes e a coluna de atividades ao rolar a tabela">❄ Congelar cabeçalho e 1ª coluna</button>
+      <button class="freeze-btn window-btn" id="window-mode-btn" type="button" title="Mostra só a tabela, com Atualizar e Congelar">⛶ Modo janela</button>
+    </div>
+
+    <!-- barra do modo janela: recebe os botões Atualizar e Congelar enquanto o modo está ativo -->
+    <div class="window-bar" id="window-bar">
+      <div class="window-bar-actions" id="window-bar-actions"></div>
+      <button class="window-exit" id="window-exit-btn" type="button" aria-label="Sair do modo janela" title="Sair do modo janela (Esc)">✕</button>
     </div>
 
     <div class="table-wrap" id="table-wrap">
@@ -1462,6 +1524,7 @@ async function initApp(){
   });
 
   function goToGate(){
+    exitWindowMode();
     currentSlotId = null;
     currentSlotName = null;
     document.getElementById('app-shell').classList.remove('visible');
@@ -1712,7 +1775,9 @@ async function initApp(){
   function applyFreeze(on){
     tableWrap.classList.toggle('frozen', on);
     freezeBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
-    freezeBtn.textContent = on ? '❄ Cabeçalho e 1ª coluna congelados' : '❄ Congelar cabeçalho e 1ª coluna';
+    freezeBtn.innerHTML = on
+      ? '<span class="lbl-long">❄ Cabeçalho e 1ª coluna congelados</span><span class="lbl-short">❄ Congelado</span>'
+      : '<span class="lbl-long">❄ Congelar cabeçalho e 1ª coluna</span><span class="lbl-short">❄ Congelar</span>';
   }
   let freezeOn = false;
   try{ freezeOn = localStorage.getItem(FREEZE_KEY) === '1'; }catch(e){}
@@ -1722,6 +1787,43 @@ async function initApp(){
     freezeOn = !freezeOn;
     applyFreeze(freezeOn);
     try{ localStorage.setItem(FREEZE_KEY, freezeOn ? '1' : '0'); }catch(e){}
+  });
+
+  /* ---------------- modo janela ----------------
+     Esconde tudo menos a tabela. Os botões Atualizar e Congelar são movidos
+     para a barra do modo janela e voltam ao lugar original ao sair. */
+  const windowModeBtn = document.getElementById('window-mode-btn');
+  const windowBarActions = document.getElementById('window-bar-actions');
+  const windowExitBtn = document.getElementById('window-exit-btn');
+  let windowMode = false;
+  const movedHomes = [];
+
+  function enterWindowMode(){
+    if(windowMode) return;
+    windowMode = true;
+    document.querySelector('.tab-btn[data-view="pontuacao"]').click();
+    [refreshBtn, freezeBtn].forEach(el => {
+      movedHomes.push([el, el.parentNode, el.nextSibling]);
+      windowBarActions.appendChild(el);
+    });
+    document.body.classList.add('window-mode');
+    window.scrollTo(0, 0);
+    windowExitBtn.focus();
+  }
+
+  function exitWindowMode(){
+    if(!windowMode) return;
+    windowMode = false;
+    movedHomes.forEach(([el, parent, next]) => parent.insertBefore(el, next));
+    movedHomes.length = 0;
+    document.body.classList.remove('window-mode');
+    windowModeBtn.focus();
+  }
+
+  windowModeBtn.addEventListener('click', enterWindowMode);
+  windowExitBtn.addEventListener('click', exitWindowMode);
+  document.addEventListener('keydown', e => {
+    if(e.key === 'Escape' && windowMode && !document.querySelector('.modal-overlay.show')) exitWindowMode();
   });
 
   function buildRow(row, index){
