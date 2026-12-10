@@ -204,9 +204,57 @@
     background:var(--surface);
     border:1px solid var(--line);
     border-radius:14px;
+    overflow:hidden;
+  }
+  .table-scroll{
     overflow-x:auto;
     overflow-y:hidden;
     -webkit-overflow-scrolling:touch;
+  }
+
+  /* ---------- Congelar linha superior e 1ª coluna (só dentro do painel da tabela) ---------- */
+  .table-wrap.frozen .table-scroll{
+    overflow:auto;
+    max-height:min(70vh, 680px);
+    overscroll-behavior:contain;
+  }
+  .table-wrap.frozen thead th{
+    position:sticky;
+    top:0;
+    z-index:2;
+  }
+  .table-wrap.frozen thead th.row-actions{ background:var(--surface-2); }
+  .table-wrap.frozen thead th.col-activity,
+  .table-wrap.frozen tbody td:first-child,
+  .table-wrap.frozen tfoot td:first-child{
+    position:sticky;
+    left:0;
+    z-index:1;
+    box-shadow:1px 0 0 var(--line), 6px 0 10px -6px rgba(0,0,0,0.6);
+  }
+  .table-wrap.frozen thead th.col-activity{ z-index:3; }
+  .table-wrap.frozen tbody td:first-child,
+  .table-wrap.frozen tfoot td:first-child{ background:var(--surface); }
+  .table-wrap.frozen thead th{ box-shadow:0 1px 0 var(--line), 0 6px 10px -6px rgba(0,0,0,0.6); }
+  .table-wrap.frozen thead th.col-activity{ box-shadow:1px 1px 0 var(--line), 6px 6px 10px -6px rgba(0,0,0,0.6); }
+
+  .freeze-btn{
+    margin-left:auto;
+    border:1px solid var(--line);
+    background:transparent;
+    color:var(--text-muted);
+    padding:9px 14px;
+    border-radius:9px;
+    font-size:13px;
+    font-weight:600;
+    cursor:pointer;
+    transition:color .15s ease, border-color .15s ease, background .15s ease;
+  }
+  .freeze-btn:hover{ color:var(--text); border-color:rgba(255,255,255,0.3); }
+  .freeze-btn[aria-pressed="true"]{
+    color:#9cc2ff;
+    border-color:rgba(47,111,237,0.6);
+    background:rgba(47,111,237,0.12);
   }
   table{
     width:100%;
@@ -543,6 +591,9 @@
     .switch-btn{ order:3; width:100%; text-align:center; }
     .rename-btn{ order:4; width:100%; text-align:center; }
     .refresh-btn{ order:1; width:auto; flex-shrink:0; }
+    .freeze-btn{ margin-left:0; width:100%; }
+    .table-wrap.frozen thead th.col-activity{ min-width:130px; }
+    .table-wrap.frozen .activity-input{ padding:12px 12px; }
   }
   @media (max-width: 520px){
     thead th, .activity-input{ font-size:13px; }
@@ -945,9 +996,11 @@
       <button class="add-row-btn" id="quick-teams-btn" type="button">⚡ Criação rápida</button>
       <button class="lock-btn" id="lock-teams-btn" type="button">🔓</button>
       <span class="team-count-label" id="team-count-label">0/100 equipes</span>
+      <button class="freeze-btn" id="freeze-btn" type="button" aria-pressed="false" title="Deixa fixos os nomes das equipes e a coluna de atividades ao rolar a tabela">❄ Congelar cabeçalho e 1ª coluna</button>
     </div>
 
-    <div class="table-wrap">
+    <div class="table-wrap" id="table-wrap">
+      <div class="table-scroll">
       <table id="score-table">
         <thead>
           <tr id="thead-row">
@@ -963,6 +1016,7 @@
           </tr>
         </tfoot>
       </table>
+      </div>
       <div class="table-footer">
         <button class="add-row-btn" id="add-row"><span class="plus">+</span> Adicionar atividade</button>
         <div class="save-status" id="save-status"><span class="dot"></span><span id="save-status-text">Salvo</span></div>
@@ -1647,6 +1701,27 @@ async function initApp(){
     scheduleSave();
     renderThead();
     updateTeamControls();
+  });
+
+  /* ---------------- congelar linha superior e 1ª coluna ----------------
+     Preferência de visualização de cada aparelho (não vai para o salvamento). */
+  const tableWrap = document.getElementById('table-wrap');
+  const freezeBtn = document.getElementById('freeze-btn');
+  const FREEZE_KEY = 'rocket_freeze_panes';
+
+  function applyFreeze(on){
+    tableWrap.classList.toggle('frozen', on);
+    freezeBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    freezeBtn.textContent = on ? '❄ Cabeçalho e 1ª coluna congelados' : '❄ Congelar cabeçalho e 1ª coluna';
+  }
+  let freezeOn = false;
+  try{ freezeOn = localStorage.getItem(FREEZE_KEY) === '1'; }catch(e){}
+  applyFreeze(freezeOn);
+
+  freezeBtn.addEventListener('click', () => {
+    freezeOn = !freezeOn;
+    applyFreeze(freezeOn);
+    try{ localStorage.setItem(FREEZE_KEY, freezeOn ? '1' : '0'); }catch(e){}
   });
 
   function buildRow(row, index){
