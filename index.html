@@ -388,11 +388,6 @@
   #score-table.act-tight thead th.col-activity{ padding-left:10px; padding-right:10px; }
   #score-table.act-tight .activity-input{ padding-left:10px; padding-right:10px; }
   #score-table.act-tight tfoot .total-label{ padding-left:10px; padding-right:10px; }
-
-  /* botão de ordem do pódio na barra da Pontuação (o "auto" empurra os botões para a direita) */
-  .teams-toolbar .order-btn + .freeze-btn{ margin-left:0; }
-  .teams-toolbar .order-btn.asc{ color:#ffd76a; border-color:rgba(242,183,5,0.5); background:rgba(242,183,5,0.08); }
-
   .table-footer{
     padding:16px 18px;
     background:var(--surface-2);
@@ -613,8 +608,10 @@
   body.window-mode .table-footer,
   body.window-mode .board-toolbar,
   body.window-mode .board-note{ display:none; }
-  /* Congelar só faz sentido na tabela: some enquanto o Placar está aberto */
+  /* Congelar só faz sentido na tabela; a Ordem do pódio só no Placar */
   body.window-mode.window-placar .window-bar .freeze-btn{ display:none; }
+  body.window-mode:not(.window-placar) .window-bar #podium-order-btn{ display:none; }
+  #podium-order-btn .lbl-short{ display:none; }
   body.window-mode #view-placar{ padding-top:8px; }
   .window-view-btn{ flex-shrink:0; color:var(--text); }
   body.window-mode main{ max-width:none; padding:0 16px 16px; }
@@ -659,6 +656,8 @@
     body.window-mode main{ padding:0 8px 8px; }
     body.window-mode .window-bar .freeze-btn .lbl-long{ display:none; }
     body.window-mode .window-bar .freeze-btn .lbl-short{ display:inline; }
+    body.window-mode .window-bar #podium-order-btn .lbl-long{ display:none; }
+    body.window-mode .window-bar #podium-order-btn .lbl-short{ display:inline; }
     body.window-mode .window-bar-actions{ flex-wrap:nowrap; gap:8px; }
     body.window-mode .window-bar{ gap:8px; }
     body.window-mode .window-bar .switch-btn,
@@ -1076,7 +1075,6 @@
       <button class="add-row-btn" id="quick-teams-btn" type="button">⚡ Criação rápida</button>
       <button class="lock-btn" id="lock-teams-btn" type="button">🔓</button>
       <span class="team-count-label" id="team-count-label">0/100 equipes</span>
-      <button class="freeze-btn order-btn" id="podium-order-btn-score" type="button" title="Inverte as colocações: vence quem tem mais ou quem tem menos pontos">⇅ Ordem: maior → menor</button>
       <button class="freeze-btn" id="freeze-btn" type="button" aria-pressed="false" title="Deixa fixos os nomes das equipes e a coluna de atividades ao rolar a tabela">❄ Congelar cabeçalho e 1ª coluna</button>
       <button class="freeze-btn window-btn" id="window-mode-btn" type="button" title="Mostra só a tabela, com Atualizar e Congelar">⛶ Modo janela</button>
     </div>
@@ -1895,7 +1893,7 @@ async function initApp(){
     if(windowMode) return;
     windowMode = true;
     setWindowView('pontuacao');
-    [refreshBtn, freezeBtn].forEach(el => {
+    [refreshBtn, freezeBtn, document.getElementById('podium-order-btn')].forEach(el => {
       movedHomes.push([el, el.parentNode, el.nextSibling]);
       windowBarActions.appendChild(el);
     });
@@ -2026,28 +2024,24 @@ async function initApp(){
   /* ---------------- ordem do pódio (maior → menor / menor → maior) ---------------- */
   const podiumOrderBtn = document.getElementById('podium-order-btn');
   const podiumOrderLabel = document.getElementById('podium-order-label');
-  // mesmo botão também na aba Pontuação; os dois ficam sempre sincronizados
-  const podiumOrderBtnScore = document.getElementById('podium-order-btn-score');
-
   function updatePodiumOrderUI(){
     const asc = podiumOrder === 'asc';
-    podiumOrderBtn.textContent = asc ? 'Ordem: menor → maior' : 'Ordem: maior → menor';
-    podiumOrderBtnScore.textContent = asc ? '⇅ Ordem: menor → maior' : '⇅ Ordem: maior → menor';
-    podiumOrderBtnScore.classList.toggle('asc', asc);
-    podiumOrderBtnScore.title = asc
-      ? 'Agora vence quem tem MENOS pontos. Clique para inverter.'
-      : 'Agora vence quem tem MAIS pontos. Clique para inverter.';
+    // texto curto (lbl-short) é usado na barra do modo janela no celular
+    podiumOrderBtn.innerHTML = asc
+      ? '<span class="lbl-long">Ordem: menor → maior</span><span class="lbl-short">⇅ Menor 1º</span>'
+      : '<span class="lbl-long">Ordem: maior → menor</span><span class="lbl-short">⇅ Maior 1º</span>';
+    podiumOrderBtn.title = asc
+      ? 'Vence quem tem MENOS pontos. Clique para inverter.'
+      : 'Vence quem tem MAIS pontos. Clique para inverter.';
     podiumOrderLabel.textContent = asc ? 'Vence quem tem menos pontos' : 'Vence quem tem mais pontos';
   }
 
-  function togglePodiumOrder(){
+  podiumOrderBtn.addEventListener('click', () => {
     podiumOrder = podiumOrder === 'asc' ? 'desc' : 'asc';
     updatePodiumOrderUI();
     recalcTotals();
     scheduleSave();
-  }
-  podiumOrderBtn.addEventListener('click', togglePodiumOrder);
-  podiumOrderBtnScore.addEventListener('click', togglePodiumOrder);
+  });
 
   /* ---------------- criação rápida de equipes ---------------- */
   const quickTeamsBtn = document.getElementById('quick-teams-btn');
